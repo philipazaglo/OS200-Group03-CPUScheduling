@@ -1,41 +1,36 @@
-from schedulers.fcfs import fcfs_schedule
-from schedulers.rr import rr_schedule
-from schedulers.sjf import sjf_schedule
-from schedulers.teammate_task import priority_schedule
+from src.loader import load_processes
+from src.metrics import calculate_metrics, print_comparison_table, print_schedule_table
+from src.mod1_fcfs_sjf import run_fcfs, run_sjf, run_srtf
+from src.mod2_rr_priority import run_priority_aging, run_rr
+from src.mod3_mlfq import run_mlfq
+from src.visualizer import render_gantt
 
 
-def print_table(title, rows):
-    print(f"\n=== {title} ===")
-    print(f"{'PID':<6}{'Arr':<6}{'Burst':<7}{'Start':<7}{'Comp':<7}{'TAT':<7}{'WT':<6}")
-    for r in rows:
-        print(
-            f"{r['pid']:<6}{r['arrival']:<6}{r['burst']:<7}"
-            f"{r['start']:<7}{r['completion']:<7}{r['turnaround']:<7}{r['waiting']:<6}"
-        )
-    avg_tat = sum(r["turnaround"] for r in rows) / len(rows)
-    avg_wt = sum(r["waiting"] for r in rows) / len(rows)
-    print(f"Average Turnaround Time: {avg_tat:.2f} | Average Waiting Time: {avg_wt:.2f}")
+def main(dataset_path="data/test_normal.json", quantum=2, aging_step=1, ctx_cost=0):
+    processes = load_processes(dataset_path)
+    summary = []
 
-
-def main():
-    base_processes = [
-        ("P1", 0, 5),
-        ("P2", 1, 3),
-        ("P3", 2, 8),
-        ("P4", 3, 6),
+    configs = [
+        ("FCFS", run_fcfs(processes)),
+        ("SJF (Non-Preemptive)", run_sjf(processes)),
+        ("SRTF (Preemptive)", run_srtf(processes)),
+        (f"Round Robin (q={quantum})", run_rr(processes, quantum=quantum)),
+        (f"Priority + Aging (step={aging_step})", run_priority_aging(processes, aging_step=aging_step)),
+        (f"MLFQ (q=2,4,8; cs={ctx_cost})", run_mlfq(processes, quanta=(2, 4, 8), context_switch_cost=ctx_cost)),
     ]
 
-    priority_processes = [
-        ("P1", 0, 5, 2),
-        ("P2", 1, 3, 1),
-        ("P3", 2, 8, 4),
-        ("P4", 3, 6, 3),
-    ]
+    for label, (raw_rows, trace, ctx_switches) in configs:
+        rows, avg_tat, avg_wt = calculate_metrics(raw_rows)
+        print_schedule_table(label, rows, avg_tat, avg_wt, trace=trace)
+        render_gantt(label, rows)
+        summary.append({
+            "algorithm": label,
+            "avg_wt": avg_wt,
+            "avg_tat": avg_tat,
+            "context_switches": ctx_switches,
+        })
 
-    print_table("FCFS Scheduling", fcfs_schedule(base_processes))
-    print_table("SJF Scheduling (Non-Preemptive)", sjf_schedule(base_processes))
-    print_table("Round Robin Scheduling (Quantum = 2)", rr_schedule(base_processes, quantum=2))
-    print_table("Priority Scheduling (Non-Preemptive)", priority_schedule(priority_processes))
+    print_comparison_table(summary)
 
 
 if __name__ == "__main__":
